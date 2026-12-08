@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="theme-color" content="#f7f8fc"><link rel="icon" href="data:,"><title>Weekly Review Workspace | Juno PM</title></head>
+<body>
+<header class="top"><div class="top-inner"><div class="brand"><span class="logo" aria-hidden="true">✦</span> Juno<span class="pm">PM</span></div><span class="org">RocketShip Product Operations</span></div></header>
+<main>
+  <div class="intro"><div><div class="eyebrow">BUSINESS REVIEWS</div><h1>Weekly Review Workspace</h1><p>Turn program metrics and updates into a cited draft for leadership review.</p></div><button type="button" id="sample" class="secondary">Load fictional sample</button></div>
+  <div class="workspace">
+    <section class="card inputs" aria-labelledby="sources-title">
+      <div class="section-title"><div class="section-icon" aria-hidden="true">↥</div><div><h2 id="sources-title">Data upload</h2><p>Set the reporting scope and add sources.</p></div></div>
+      <div class="fields"><label>Program<input id="program" list="programs" placeholder="Select or enter a program" autocomplete="off"><datalist id="programs"></datalist></label><label>Week ending<input id="week" type="date"></label></div>
+      <div id="source-scope" class="source-scope" hidden><p id="source-scope-message" role="status"></p><button id="use-source-scope" class="secondary" type="button">Use source program and week</button></div>
+      <label class="drop" id="drop" for="files"><input id="files" type="file" multiple accept=".xlsx,.xls,.csv,.docx"><span class="upload-icon" aria-hidden="true">↑</span><strong><span>Choose files</span> or drag and drop</strong><small>Excel, CSV or Word (.docx)</small></label>
+      <div id="files-list"></div>
+      <details class="format"><summary>Source format guide</summary><p>Use one metric per row with headers <code>Program, Week Ending, Metric, Type, Actual, Goal, Unit</code>. Use ISO dates (YYYY-MM-DD) in CSV and mark Type as Input or Output. Goal and Unit are optional. Use consistent units across weeks. Enter percentage values with a % sign or use <code>%</code> in the Unit column.</p><p>Excel also accepts one column per week with a Program entry on a Read Me sheet. Include a Direction column (Higher or Lower) to flag goal misses.</p><p>For Word or pasted updates, use one statement per line with a <code>Driver:</code>, <code>Impact:</code>, <code>Risk:</code>, or <code>Action:</code> prefix. For actions, append <code>| Owner: Name | Due: YYYY-MM-DD</code>. Start with <code>Program:</code> and <code>Week Ending:</code> to scope a document. Add <code>Unverified:</code> before the category when a claim needs review. For Word prose, use section headings and include the program and reporting period. Juno flags statements it cannot classify.</p></details>
+      <label class="notes-label">Program updates<textarea id="notes" rows="5" placeholder="Driver: The operations team added onboarding sessions.&#10;Action: Review session capacity | Owner: Sam | Due: 2026-12-18"></textarea></label>
+      <label class="check"><input type="checkbox" id="scope"> Apply the selected program and week to qualitative updates without source dates or program names.</label>
+      <button id="generate" class="primary" type="button"><span aria-hidden="true">✦</span> Generate draft</button>
+      <p id="status" class="status" role="status"></p>
+    </section>
+    <div class="right">
+      <section class="card" aria-labelledby="editor-title">
+        <div class="section-title"><div class="section-icon" aria-hidden="true">▤</div><div><h2 id="editor-title">Narrative editor</h2><p>Review the source citations and edit the draft in place.</p></div></div>
+        <div class="editor-frame">
+          <div class="editor-top"><span class="badge">Draft | Pending Human PM Review</span><span id="words">0 / 299 words</span></div>
+          <div id="editor" contenteditable="plaintext-only" role="textbox" aria-label="Editable weekly narrative" aria-multiline="true" data-placeholder="Your weekly review will appear here."></div>
+          <div class="editor-bottom"><span id="export-status" role="status"></span><button id="copy" class="secondary" disabled>Copy draft</button><button id="download" class="secondary" disabled>Download .txt</button></div>
+        </div>
+      </section>
+      <section class="card confirm" aria-labelledby="confirm-title">
+        <div class="section-title"><div class="section-icon amber" aria-hidden="true">!</div><div><h2 id="confirm-title">Items requiring confirmation</h2><p>Check missing data, conflicts and unverified claims.</p></div><span id="confirm-count" class="count">0</span></div>
+        <div id="confirmations"><p class="empty">Generate a draft to check your sources.</p></div>
+      </section>
+    </div>
+  </div>
+  <footer>Juno PM <span>·</span> Source files stay in this browser.</footer>
+</main>
+<script type="module" src="/src/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "name": "juno-pm-prototype",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --strictPort",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --strictPort"
+  },
+  "type": "module",
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "papaparse": "^5.7.1",
+    "vite": "^8.4.1",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  },
+  "private": true
+}
