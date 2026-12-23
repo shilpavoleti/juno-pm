@@ -29,17 +29,31 @@ function element(tag, text, className) {
   return node;
 }
 
-function draftText() {
-  const body = clean(normalize(editor.innerText));
-  return body ? draftLabel + '\n\n' + body : '';
+let lastReport=null;
+function narrativeText(){return [...editor.querySelectorAll(".narrative-copy")].map(e=>e.innerText).join("\n");}
+function reportTable(caption,heads,rows){
+ const section=element("section",undefined,"wbr-section"),title=element("h3",caption),scroll=element("div",undefined,"table-scroll"),table=element("table",undefined,"wbr-table"),thead=element("thead"),header=element("tr"),body=element("tbody");
+ for(const h of heads){let th=element("th",h);th.scope="col";header.append(th)}thead.append(header);table.append(thead);
+ for(const row of rows){let tr=element("tr");for(const cell of row){let td=element("td",typeof cell==="object"?cell.text:cell,typeof cell==="object"?cell.cls:undefined);tr.append(td)}body.append(tr)}
+ table.append(body);scroll.append(table);section.append(title,scroll);return section;
 }
+function renderReport(report){
+ editor.replaceChildren();editor.append(element("h2",report.title,"wbr-title"));
+ const badge=element("div",undefined,"wbr-health");badge.append(element("span","Program health", "wbr-label"),element("strong",report.health,report.health==="On Track"?"good":report.health==="Off Track"?"bad":"warn"));
+ badge.append(element("small","Proposed rule: Off Track if most verified goals miss or an explicitly severe risk is reported; At Risk if any goal misses or risks exist; On Track otherwise. Incomplete goals: Need to Confirm."));
+ editor.append(badge);
+ function para(title,text){const section=element("section",undefined,"wbr-section"),p=element("div",text,"narrative-copy");p.contentEditable="plaintext-only";p.setAttribute("role","textbox");p.setAttribute("aria-label","Edit "+title);p.setAttribute("aria-multiline","true");section.append(element("h3",title),p);editor.append(section)}
+ para("Executive Summary",report.summary);
+ editor.append(reportTable("Key Performance Indicators",["Metric","Actual","WoW","vs. 4-week avg.","Goal","Status","Source"],report.metrics.map(m=>[m.name,m.actual,{text:m.wow,cls:m.change===null?"":m.change===0?"":m.direction==="higher"?(m.change>0?"good":"bad"):m.direction==="lower"?(m.change<0?"good":"bad"):""},m.baseline,m.goal,{text:m.status,cls:m.status==="Met"?"good":m.status==="Miss"?"bad":"warn"},m.refs])));
+ para("Key Business Drivers",report.drivers);para("Risks and Blockers",report.risks);
+ editor.append(reportTable("Actions and Next Steps",["Confirmed action / plan","Owner","Target date","Source"],report.actions.map(m=>[m.statement,m.owner,m.due,m.refs])));
+ let issues=element("section",undefined,"wbr-section");issues.append(element("h3","Need to Confirm"));
+ if(report.issues.length){let ul=element("ul");for(const issue of report.issues)ul.append(element("li",issue));issues.append(ul)}else issues.append(element("p","No outstanding source checks. PM review is still required."));
+ editor.append(issues);let sources=element("section",undefined,"wbr-section");sources.append(element("h3","Sources"),...report.sources.map(x=>element("p",x)));editor.append(sources);
+}
+function draftText(){if(!lastReport)return "";const r=lastReport,parts=[...editor.querySelectorAll(".narrative-copy")].map(e=>e.innerText),lines=[draftLabel,r.title,"Program health: "+r.health,"Executive Summary",parts[0],"Key Performance Indicators","Metric | Actual | WoW | vs. 4-week avg. | Goal | Status | Source",...r.metrics.map(m=>[m.name,m.actual,m.wow,m.baseline,m.goal,m.status,m.refs].join(" | ")),"Key Business Drivers",parts[1],"Risks and Blockers",parts[2],"Actions and Next Steps","Action | Owner | Target date | Source",...r.actions.map(m=>[m.statement,m.owner,m.due,m.refs].join(" | ")),"Need to Confirm",...r.issues,"Sources",...r.sources];return lines.join("\n");}
+function updateExport(){let e=wordCount(narrativeText());byId("words").textContent=e+" / 299 narrative words";byId("words").classList.toggle("over",e>299);copy.disabled=download.disabled=!lastReport||!e||e>299||stale}
 
-function updateExport() {
-  const count = wordCount(draftText());
-  byId('words').textContent = count + ' / 299 words';
-  byId('words').classList.toggle('over', count > 299);
-  copy.disabled = download.disabled = !count || count > 299 || stale;
-}
 
 function markChanged() {
   if (!generated) return;
@@ -223,28 +237,24 @@ generate.addEventListener('click', () => {
     return;
   }
   const mismatch = updateSourceScope();
-  const edited = generated && clean(normalize(editor.innerText)) !== generated;
+  const edited = generated && narrativeText() !== generated;
   if (edited && !window.confirm('Replace your edits with a new draft?')) return;
   const result = generateReview({
     sources, notes: notes.value, program: clean(program.value), week: week.value, applyScope: scope.checked,
   });
-  generated = result.text;
-  editor.textContent = generated;
-  if (result.issues.length) {
-    const marker = 'Need to Confirm';
-    const index = generated.indexOf(marker);
-    if (index >= 0) editor.replaceChildren(generated.slice(0, index), element('mark', marker), generated.slice(index + marker.length));
-  }
+  lastReport = result;
   stale = false;
   if (mismatch) result.issues.unshift(
     'The uploaded metrics have no rows for ' + clean(program.value) + ' on ' + week.value
     + '. ' + byId('source-scope-message').textContent
   );
+  renderReport(result);
+  generated = narrativeText();
   renderConfirmations(result.issues);
   exportStatus.textContent = '';
   status.textContent = mismatch ? 'Check the program and week against your uploaded metrics.' : 'Draft ready for review.';
   updateExport();
-  editor.focus({preventScroll: true});
+  editor.querySelector(".narrative-copy")?.focus({preventScroll: true});
 });
 
 copy.addEventListener('click', async () => {

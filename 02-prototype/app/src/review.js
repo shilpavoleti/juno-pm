@@ -104,25 +104,25 @@ function metricsFor(rows, program, week, issues, ref) {
       }
       return item;
     });
-    const measures = [];
     const {actual} = current;
-    const singleRow = new Set([...current.sources, ...prior.flatMap(item => item?.sources ?? [])]).size === 1;
-    const comparisonRef = sources => singleRow ? '' : ' ' + ref(sources);
-    if (prior[0]) measures.push(delta(actual, prior[0].actual.number) + ' WoW' + comparisonRef(prior[0].sources));
-    else issues.push('Confirm the prior-week actual for ' + name + ' for ' + periods[1] + '.');
-    if (prior.every(Boolean)) {
-      const average = prior.reduce((total, item) => total + item.actual.number, 0) / 4;
-      measures.push(delta(actual, average) + ' vs. four-week avg.' + comparisonRef(prior.flatMap(item => item.sources)));
-    } else {
+    if (!prior[0]) issues.push('Confirm the prior-week actual for ' + name + ' for ' + periods[1] + '.');
+    if (!prior.every(Boolean)) {
       const missing = periods.slice(1).filter((_, index) => !prior[index]);
       issues.push('Complete the four-week baseline for ' + name + ' on ' + missing.join(', ') + '.');
     }
-    if (current.goal !== null) {
-      const missed = current.direction === 'higher' && actual.number < current.goal || current.direction === 'lower' && actual.number > current.goal;
-      measures.push(delta(actual, current.goal) + ' vs. goal' + (missed ? ' (miss)' : ''));
-    }
-    sentences[current.type].push(name + ' reached ' + valueText(actual.number, actual.unit) + (singleRow ? '' : ' ' + ref(current.sources))
-      + (measures.length ? ' (' + measures.join(', ') + ')' : '') + (singleRow ? ' ' + ref(current.sources) : '') + '.');
+    const direction = current.direction;
+    const knownDirection = ['higher', 'lower'].includes(direction);
+    const status = current.goal === null || !knownDirection ? 'Unknown' :
+      (direction === 'higher' ? actual.number >= current.goal : actual.number <= current.goal) ? 'Met' : 'Miss';
+    if (!knownDirection) issues.push('Confirm the goal direction for ' + name + ' ' + cite(current.sources) + '.');
+    sentences[current.type].push({
+      name, actual: valueText(actual.number, actual.unit),
+      wow: prior[0] ? delta(actual, prior[0].actual.number) : 'Need to Confirm',
+      baseline: prior.every(Boolean) ? delta(actual, prior.reduce((sum, item) => sum + item.actual.number, 0) / 4) : 'Need to Confirm',
+      goal: current.goal === null ? 'Need to Confirm' : valueText(current.goal, actual.unit),
+      status, direction, change: prior[0] ? actual.number - prior[0].actual.number : null,
+      refs: ref([...current.sources, ...prior.flatMap(item => item?.sources ?? [])]), actualRefs: ref(current.sources), type: current.type,
+    });
   }
   if (!sentences.input.length) issues.push('Confirm current-week input metrics for ' + program + ' on ' + week + '.');
   if (!sentences.output.length) issues.push('Confirm current-week output metrics for ' + program + ' on ' + week + '.');
@@ -131,6 +131,7 @@ function metricsFor(rows, program, week, issues, ref) {
 
 function qualitative(groups, program, week, applyScope, issues, ref) {
   const sections = {driver: [], impact: [], risk: [], action: []};
+  const actionRows = [];
   for (const group of groups.filter(lines => lines.length)) {
     const programTags = group.filter(line => /^program\s*:/i.test(line.text));
     const weekTags = group.filter(line => /^week ending\s*:/i.test(line.text));
@@ -224,6 +225,15 @@ function qualitative(groups, program, week, applyScope, issues, ref) {
         issues.push('Resolve conflicting owners or due dates for “' + first.statement + '” ' + cite(sources) + '.');
         return [];
       }
+      if (category === 'action') {
+        let {owner, due, statement} = first;
+        if (first.prose) {
+          const match = /^(.+?) will (.+?) (?:on|by) ([A-Za-z]+ \d{1,2})$/i.exec(statement);
+          if (match) [, owner, statement, due] = match;
+        }
+        if (!owner || !due) issues.push('Confirm the ' + (!owner && !due ? 'accountable owner and target date' : !owner ? 'accountable owner' : 'target date') + ' for “' + statement + '” ' + cite(sources) + '.');
+        actionRows.push({statement, owner: owner || 'Need to Confirm', due: due || 'Need to Confirm', refs: ref(sources)});
+      }
       if (first.prose) return [first.statement + ' ' + ref(sources) + '.'];
       const quotation = '“' + first.statement.replace(/[.!?]+$/, '') + '”';
       const attribution = {driver: 'The source identifies this driver', impact: 'The source reports this impact', risk: 'The source flags this risk', action: 'The source lists this action'}[category];
@@ -234,7 +244,7 @@ function qualitative(groups, program, week, applyScope, issues, ref) {
   if (!sections.driver.length) issues.push('Confirm the performance drivers for this week.');
   if (!sections.impact.length) issues.push('Confirm the business impact for this week.');
   if (!sections.action.length) issues.push('Confirm corrective actions, owners and due dates.');
-  return sections;
+  return {...sections, actionRows};
 }
 
 export function generateReview({sources, notes, program, week, applyScope}) {
@@ -253,43 +263,26 @@ export function generateReview({sources, notes, program, week, applyScope}) {
   }).join(', ') + ']';
   const metrics = metricsFor(rows, program, week, issues, ref);
   const context = qualitative([...sources.map(source => source.notes ?? []), pasted], program, week, applyScope, issues, ref);
-  const headings = ['What happened', 'Why it happened', 'What we are doing about it'];
-  const chunks = [
-    metrics.length ? metrics : ['The source data requires confirmation before Juno can report current-week metrics.'],
-    [...context.driver, ...context.impact, ...context.risk],
-    context.action,
-  ];
-  const defaults = ['', 'The PM needs to confirm this week’s drivers and business impact.', 'The PM needs to confirm corrective actions, owners and due dates.'];
-  const intro = normalize(program + ' | Week ending ' + week);
-  const marker = 'Need to Confirm · See the review items.';
-  const labels = new Map([...legend].map(([label, id]) => [id, '[' + id + '] ' + normalize(label)]));
-  const used = new Set();
-  const idsIn = sentence => [...new Set([...sentence.matchAll(/\b(\d+):[rp]\d+\b/g)].map(match => Number(match[1])))].filter(id => labels.has(id));
-  // Account for section fallbacks, source references and the review marker.
-  const fallbackWords = chunks.reduce((total, sentences, index) => total + (sentences.length ? 0 : wordCount(defaults[index])), 0);
-  let remaining = 299 - wordCount(draftLabel) - wordCount(intro) - wordCount(headings.join(' ')) - fallbackWords - wordCount(marker);
-  let omitted = 0;
-  // Reserve space for sourced actions before fitting secondary qualitative claims.
-  const actionWords = wordCount(chunks[2].join(' '));
-  let fallbackCount = 0;
-  const paragraphs = chunks.map((sentences, index) => {
-    const kept = [];
-    for (const sentence of sentences) {
-      const newIds = idsIn(sentence).filter(id => !used.has(id));
-      const words = wordCount(sentence) + newIds.reduce((total, id) => total + wordCount(labels.get(id)) + 1, 0);
-      if (words > remaining - (index < 2 ? Math.min(55, actionWords) : 0)) {
-        omitted++;
-        continue;
-      }
-      newIds.forEach(id => used.add(id));
-      kept.push(normalize(sentence));
-      remaining -= words;
-    }
-    if (!kept.length && sentences.length) fallbackCount++;
-    return headings[index] + (kept.length ? '\n' + kept.join(' ') : !sentences.length && defaults[index] ? '\n' + defaults[index] : '');
-  });
-  const sourceKey = [...used].sort((a, b) => a - b).map(id => labels.get(id)).join(' | ');
-  if (fallbackCount) issues.push('Review the source-backed content for sections that exceed the draft limit.');
-  if (omitted) issues.push('Review ' + omitted + ' source-backed item(s) omitted to keep the draft under 300 words.');
-  return {text: [intro, ...paragraphs, ...(sourceKey ? [sourceKey] : []), ...(issues.length ? [marker] : [])].join('\n\n'), issues: [...new Set(issues.map(normalize))]};
+  const known = metrics.filter(m => m.status !== 'Unknown');
+  const misses = metrics.filter(m => m.status === 'Miss');
+  const comparable = metrics.filter(m => m.change !== null && ['higher', 'lower'].includes(m.direction));
+  const improved = comparable.filter(m => m.direction === 'higher' ? m.change > 0 : m.change < 0);
+  const worsening = comparable.filter(m => m.direction === 'higher' ? m.change < 0 : m.change > 0);
+  const critical = context.risk.some(text => /\b(critical|severe|stopped|halted|outage)\b/i.test(text));
+  const health = !metrics.length || known.length !== metrics.length ? 'Need to Confirm'
+    : critical || misses.length > known.length / 2 ? 'Off Track'
+    : misses.length || context.risk.length ? 'At Risk' : 'On Track';
+  const refs = [...new Set(metrics.map(m => m.refs))].join(' ');
+  let summary = metrics.length
+    ? (comparable.length ? improved.length + ' of ' + comparable.length + ' comparable metrics improved week over week. ' : '')
+      + misses.length + ' of ' + known.length + ' metrics with verified goals missed target'
+      + (misses.length ? ': ' + misses.map(m => m.name.toLowerCase()).join('; ') : '') + '. ' + refs
+    : 'No verified current-week metrics are available.';
+  if (worsening.length) summary += ' Worsening metrics: ' + worsening.map(m => m.name + ' (' + m.wow + ' WoW) ' + m.refs).join('; ') + '.';
+  const drivers = [...context.driver, ...context.impact].join(' ') || 'Need to Confirm: no verified drivers or business impact.';
+  const riskPriority = text => Number(/could delay|critical|severe|outage/i.test(text));
+  const risks = [...context.risk].sort((a,b) => riskPriority(b) - riskPriority(a)).join('\n') || 'No explicitly classified risks in the available updates; PM to confirm.';
+  if (wordCount([summary, drivers, risks].join('\n')) > 299) issues.push('Narrative exceeds the 299-word limit. PM must condense and verify it before export; no evidence was silently omitted.');
+  return {title: normalize(program + ' | Week ending ' + week), health, summary, drivers, risks, metrics, actions: context.actionRows,
+    sources: [...legend].map(([name,id]) => '[' + id + '] ' + normalize(name)), issues: [...new Set(issues.map(normalize))]};
 }
